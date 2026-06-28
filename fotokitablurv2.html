@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+    <title>PEACE BLUR · 2 JARI</title>
+    <!-- MediaPipe Hands -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #0a0a18;
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 780px;
+            width: 100%;
+            background: #14142e;
+            border-radius: 40px;
+            padding: 24px 20px 30px;
+            border: 1px solid #2d2d5a;
+            box-shadow: 0 30px 60px rgba(0, 0, 0, 0.9);
+        }
+
+        /* --- HEADER MINIMAL --- */
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 18px;
+            padding: 0 6px;
+        }
+        .header h1 {
+            color: #f0ead8;
+            font-weight: 300;
+            font-size: 1.6rem;
+            letter-spacing: 2px;
+        }
+        .header h1 i {
+            font-style: normal;
+            color: #b8b0e0;
+        }
+        .status-pill {
+            background: #1f1f42;
+            padding: 6px 18px;
+            border-radius: 60px;
+            color: #a0a0cc;
+            font-size: 0.8rem;
+            border: 1px solid #3a3a6a;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .dot {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            border-radius: 10px;
+            background: #4a4a7a;
+            transition: 0.3s;
+        }
+        .dot.on {
+            background: #70f070;
+            box-shadow: 0 0 24px #70f07088;
+        }
+
+        /* --- VIDEO WRAPPER --- */
+        .video-wrap {
+            position: relative;
+            border-radius: 28px;
+            overflow: hidden;
+            background: #0a0a1a;
+            border: 1px solid #2f2f5a;
+            aspect-ratio: 4 / 3;
+        }
+        video {
+            display: block;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1);
+            transition: filter 0.2s ease;
+        }
+        canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            transform: scaleX(-1);
+            pointer-events: none;
+        }
+        /* teks tengah saat blur */
+        .blur-label {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%) scaleX(-1);
+            color: #ffffffcc;
+            font-size: 2.8rem;
+            font-weight: 200;
+            letter-spacing: 8px;
+            text-shadow: 0 0 40px #000000cc, 0 0 80px #000000;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.25s ease;
+            background: rgba(0, 0, 0, 0.25);
+            padding: 12px 40px;
+            border-radius: 80px;
+            backdrop-filter: blur(4px);
+            border: 1px solid #ffffff33;
+        }
+        .blur-label.show {
+            opacity: 1;
+        }
+
+        /* --- ROTATING GALLERY (BLUR PHOTO) --- */
+        .gallery-section {
+            margin-top: 28px;
+            padding-top: 18px;
+            border-top: 1px solid #25254a;
+        }
+        .gallery-title {
+            color: #8888b0;
+            font-size: 0.8rem;
+            letter-spacing: 3px;
+            text-transform: uppercase;
+            margin-bottom: 14px;
+            text-align: center;
+        }
+        .gallery-rail {
+            position: relative;
+            overflow: hidden;
+            border-radius: 20px;
+            background: #0e0e22;
+            padding: 10px 0;
+            border: 1px solid #2a2a52;
+        }
+        .gallery-track {
+            display: flex;
+            gap: 16px;
+            animation: scrollPhoto 22s linear infinite;
+            width: max-content;
+            will-change: transform;
+        }
+        .gallery-track img {
+            width: 140px;
+            height: 110px;
+            object-fit: cover;
+            border-radius: 16px;
+            filter: blur(6px) brightness(0.7) saturate(0.6);
+            border: 2px solid #3a3a6a;
+            transition: 0.2s;
+            flex-shrink: 0;
+            background: #1a1a34;
+            display: block;
+        }
+        /* efek blur ekstra + rotasi 3D ringan */
+        .gallery-track img:nth-child(odd) {
+            transform: rotate(1deg) scale(0.98);
+        }
+        .gallery-track img:nth-child(even) {
+            transform: rotate(-1deg) scale(0.98);
+        }
+
+        @keyframes scrollPhoto {
+            0%   { transform: translateX(0); }
+            100% { transform: translateX(-50%); }
+        }
+
+        /* pause on hover */
+        .gallery-rail:hover .gallery-track {
+            animation-play-state: paused;
+        }
+
+        /* --- FOOTER --- */
+        .footer {
+            margin-top: 18px;
+            color: #4a4a72;
+            font-size: 0.7rem;
+            text-align: center;
+            letter-spacing: 1px;
+        }
+        .footer kbd {
+            background: #1a1a36;
+            color: #9090b8;
+            padding: 1px 12px;
+            border-radius: 30px;
+            border: 1px solid #33335a;
+        }
+
+        /* --- RESPONSIF --- */
+        @media (max-width: 500px) {
+            .container { padding: 16px; }
+            .header h1 { font-size: 1.2rem; }
+            .status-pill { font-size: 0.7rem; padding: 4px 12px; }
+            .blur-label { font-size: 1.8rem; padding: 8px 20px; }
+            .gallery-track img { width: 100px; height: 80px; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+
+    <!-- HEADER -->
+    <div class="header">
+        <h1>✌️ <i>peace</i> → blur</h1>
+        <div class="status-pill">
+            <span class="dot" id="statusDot"></span>
+            <span id="statusText">menunggu</span>
+        </div>
+    </div>
+
+    <!-- VIDEO + BLUR LABEL -->
+    <div class="video-wrap">
+        <video id="webcam" playsinline autoplay muted></video>
+        <canvas id="overlayCanvas"></canvas>
+        <div class="blur-label" id="blurLabel">✦ BLUR ✦</div>
+    </div>
+
+    <!-- GALLERY BLUR PHOTO BERPUTAR -->
+    <div class="gallery-section">
+        <div class="gallery-title">📸 galeri blur · berputar</div>
+        <div class="gallery-rail">
+            <div class="gallery-track" id="galleryTrack">
+                <!-- foto blur akan diisi javascript -->
+            </div>
+        </div>
+    </div>
+
+    <div class="footer">
+        <kbd>✌️</kbd> angkat 2 jari (telunjuk + tengah) → otomatis blur
+    </div>
+</div>
+
+<script>
+    (function() {
+        // ===== ELEMEN =====
+        const video = document.getElementById('webcam');
+        const canvas = document.getElementById('overlayCanvas');
+        const ctx = canvas.getContext('2d');
+        const statusText = document.getElementById('statusText');
+        const statusDot = document.getElementById('statusDot');
+        const blurLabel = document.getElementById('blurLabel');
+
+        // ===== STATE =====
+        let isPeace = false;
+
+        // ===== UKURAN CANVAS =====
+        function resizeCanvas() {
+            const rect = video.getBoundingClientRect();
+            canvas.width = rect.width || 640;
+            canvas.height = rect.height || 480;
+        }
+        window.addEventListener('resize', resizeCanvas);
+
+        // ===== UPDATE UI =====
+        function setPeaceMode(peace) {
+            isPeace = peace;
+            if (peace) {
+                video.style.filter = 'blur(18px) brightness(0.6) saturate(0.5)';
+                blurLabel.classList.add('show');
+                statusDot.className = 'dot on';
+                statusText.textContent = 'BLUR ON';
+            } else {
+                video.style.filter = 'blur(0px) brightness(1) saturate(1)';
+                blurLabel.classList.remove('show');
+                statusDot.className = 'dot';
+                statusText.textContent = 'siap';
+            }
+        }
+
+        // ===== GAMBAR LANDMARK (ringan) =====
+        function drawLandmarks(results) {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            if (!results.multiHandLandmarks) return;
+            for (const landmarks of results.multiHandLandmarks) {
+                for (const lm of landmarks) {
+                    const x = lm.x * canvas.width;
+                    const y = lm.y * canvas.height;
+                    ctx.beginPath();
+                    ctx.arc(x, y, 3, 0, 2 * Math.PI);
+                    ctx.fillStyle = '#80f08066';
+                    ctx.fill();
+                }
+            }
+        }
+
+        // ===== DETEKSI PEACE (2 jari lurus) =====
+        function detectPeace(landmarks) {
+            if (!landmarks || landmarks.length < 21) return false;
+            const tipIdx = 8, tipMid = 12, tipRing = 16, tipPinky = 20;
+            const mcpIdx = 5, mcpMid = 9, mcpRing = 13, mcpPinky = 17;
+
+            const yIdx = landmarks[tipIdx].y;
+            const yMid = landmarks[tipMid].y;
+            const yRing = landmarks[tipRing].y;
+            const yPinky = landmarks[tipPinky].y;
+            const yMcpIdx = landmarks[mcpIdx].y;
+            const yMcpMid = landmarks[mcpMid].y;
+            const yMcpRing = landmarks[mcpRing].y;
+            const yMcpPinky = landmarks[mcpPinky].y;
+
+            const idxStraight = yIdx < yMcpIdx - 0.02;
+            const midStraight = yMid < yMcpMid - 0.02;
+            const ringBent = yRing > yMcpRing + 0.01;
+            const pinkyBent = yPinky > yMcpPinky + 0.01;
+
+            const dx = landmarks[tipIdx].x - landmarks[tipMid].x;
+            const dy = landmarks[tipIdx].y - landmarks[tipMid].y;
+            const dist = Math.sqrt(dx*dx + dy*dy);
+
+            return idxStraight && midStraight && ringBent && pinkyBent && dist > 0.02;
+        }
+
+        // ===== CALLBACK =====
+        function onResults(results) {
+            drawLandmarks(results);
+            let peace = false;
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                peace = detectPeace(results.multiHandLandmarks[0]);
+            }
+            setPeaceMode(peace);
+        }
+
+        // ===== MEDIAPIPE =====
+        const hands = new Hands({
+            locateFile: (f) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`
+        });
+        hands.setOptions({
+            maxNumHands: 1,
+            modelComplexity: 1,
+            minDetectionConfidence: 0.7,
+            minTrackingConfidence: 0.6
+        });
+        hands.onResults(onResults);
+
+        // ===== KAMERA =====
+        const camera = new Camera(video, {
+            onFrame: async () => { await hands.send({ image: video }); },
+            width: 640,
+            height: 480
+        });
+        camera.start().then(() => {
+            statusText.textContent = 'siap';
+            resizeCanvas();
+        }).catch(() => {
+            statusText.textContent = '❌ kamera error';
+        });
+        video.addEventListener('loadedmetadata', resizeCanvas);
+
+        // ===== GALERI BLUR (foto berputar) =====
+        // 10 gambar abstrak / placeholder dengan warna & teks (karena tidak ada file foto)
+        // semua sudah di-blur via CSS
+        const placeholders = [
+            '🌅', '🌄', '🌃', '🌌', '🏔️', '🏝️', '🌋', '🏯', '🌉', '🌊',
+            '🎆', '🎇', '🌠', '🌺', '🌸', '🌻', '🌹', '🌷', '🌱', '🌿',
+            '🍃', '🍂', '🍁', '🍄', '🌾', '💐', '🌵', '🌴', '🌳', '🌲'
+        ];
+        const galleryTrack = document.getElementById('galleryTrack');
+        // duplikat agar infinite scroll mulus
+        const items = [...placeholders, ...placeholders];
+        galleryTrack.innerHTML = items.map((emoji, i) => {
+            // buat warna latar random cerah
+            const hue = (i * 37) % 360;
+            const bg = `hsl(${hue}, 60%, 30%)`;
+            return `<img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='150'%3E%3Crect width='200' height='150' fill='${encodeURIComponent(bg)}' /%3E%3Ctext x='50%25' y='50%25' dominant-baseline='central' text-anchor='middle' font-size='60' fill='white'%3E${emoji}%3C/text%3E%3C/svg%3E"
+                      alt="blur photo"
+                      loading="lazy"
+                      style="filter: blur(8px) brightness(0.6) saturate(0.5);" />`;
+        }).join('');
+
+        // ===== TOMBOL SPACE RESET (opsional) =====
+        document.addEventListener('keydown', (e) => {
+            if (e.key === ' ' || e.key === 'Space') {
+                e.preventDefault();
+                setPeaceMode(false);
+                statusText.textContent = 'reset';
+                setTimeout(() => {
+                    if (!isPeace) statusText.textContent = 'siap';
+                }, 600);
+            }
+        });
+
+        // set awal
+        setPeaceMode(false);
+    })();
+</script>
+
+</body>
+</html>
