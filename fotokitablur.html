@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Kamera Pose Peace - Efek Blur</title>
+    <!-- MediaPipe Hands -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            background: #0b0b1a;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            font-family: 'Segoe UI', system-ui, sans-serif;
+        }
+        .container {
+            background: #14142a;
+            border-radius: 28px;
+            padding: 24px;
+            border: 1px solid #2f2f5a;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.8);
+            max-width: 700px;
+            width: 100%;
+            text-align: center;
+        }
+        h1 {
+            color: #f0e9d0;
+            font-weight: 300;
+            font-size: 1.8rem;
+            letter-spacing: 2px;
+            margin-bottom: 6px;
+        }
+        .sub {
+            color: #7a7aa0;
+            font-size: 0.9rem;
+            margin-bottom: 18px;
+            border-bottom: 1px solid #25254a;
+            padding-bottom: 12px;
+        }
+        .sub span {
+            color: #b8b8f0;
+            background: #1f1f40;
+            padding: 2px 14px;
+            border-radius: 30px;
+        }
+        .video-wrapper {
+            position: relative;
+            border-radius: 20px;
+            overflow: hidden;
+            background: #0a0a18;
+            border: 1px solid #2f2f5a;
+        }
+        video {
+            display: block;
+            width: 100%;
+            border-radius: 20px;
+            transform: scaleX(-1);
+            transition: filter 0.25s ease;
+        }
+        canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            transform: scaleX(-1);
+            pointer-events: none;
+        }
+        /* Status overlay */
+        .status-overlay {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.7);
+            backdrop-filter: blur(10px);
+            padding: 10px 28px;
+            border-radius: 60px;
+            border: 1px solid #3f3f6a;
+            color: #f0e9d0;
+            font-size: 1rem;
+            font-weight: 500;
+            letter-spacing: 1px;
+            pointer-events: none;
+            transition: 0.3s;
+        }
+        .status-overlay .emoji {
+            margin-right: 8px;
+        }
+        .status-overlay.active {
+            border-color: #b8f0b8;
+            box-shadow: 0 0 30px rgba(100, 255, 150, 0.2);
+        }
+        .status-overlay.inactive {
+            border-color: #6a6a8a;
+        }
+        .info {
+            margin-top: 16px;
+            color: #6a6a92;
+            font-size: 0.85rem;
+        }
+        .info kbd {
+            background: #1f1f40;
+            color: #c8c8f0;
+            padding: 2px 12px;
+            border-radius: 20px;
+            border: 1px solid #3a3a6a;
+        }
+        .blur-indicator {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            border-radius: 12px;
+            background: #4a4a7a;
+            margin-right: 10px;
+            transition: 0.3s;
+        }
+        .blur-indicator.on {
+            background: #70e070;
+            box-shadow: 0 0 20px #70e07066;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>📸 PEACE DETECTOR</h1>
+    <div class="sub">
+        <span>✌️ Angkat 2 jari → efek blur</span>
+    </div>
+
+    <div class="video-wrapper">
+        <video id="webcam" playsinline></video>
+        <canvas id="overlayCanvas"></canvas>
+        <div class="status-overlay inactive" id="statusOverlay">
+            <span class="blur-indicator" id="blurDot"></span>
+            <span class="emoji">🖐️</span>
+            <span id="statusText">Tunggu kamera...</span>
+        </div>
+    </div>
+
+    <div class="info">
+        <kbd>✌️</kbd> Angkat 2 jari (telunjuk + jari tengah) untuk mengaktifkan blur
+    </div>
+</div>
+
+<script>
+    (function() {
+        // ===== ELEMEN =====
+        const video = document.getElementById('webcam');
+        const canvas = document.getElementById('overlayCanvas');
+        const ctx = canvas.getContext('2d');
+        const statusText = document.getElementById('statusText');
+        const statusOverlay = document.getElementById('statusOverlay');
+        const blurDot = document.getElementById('blurDot');
+
+        // ===== STATE =====
+        let isPeace = false;          // apakah pose peace terdeteksi
+        let cameraReady = false;
+        let animationFrame = null;
+
+        // ===== UKURAN CANVAS =====
+        function resizeCanvas() {
+            const rect = video.getBoundingClientRect();
+            canvas.width = rect.width || 640;
+            canvas.height = rect.height || 480;
+        }
+        window.addEventListener('resize', resizeCanvas);
+
+        // ===== UPDATE STATUS UI =====
+        function updateUI(peaceDetected) {
+            isPeace = peaceDetected;
+            if (peaceDetected) {
+                statusOverlay.className = 'status-overlay active';
+                statusText.textContent = '✌️ PEACE! Efek Blur Aktif';
+                blurDot.className = 'blur-indicator on';
+                // blur pada video
+                video.style.filter = 'blur(16px) brightness(0.8) saturate(1.2)';
+            } else {
+                statusOverlay.className = 'status-overlay inactive';
+                statusText.textContent = '🖐️ Angkat 2 jari untuk blur';
+                blurDot.className = 'blur-indicator';
+                video.style.filter = 'blur(0px) brightness(1) saturate(1)';
+            }
+        }
+
+        // ===== GAMBAR LANDMARK DI CANVAS (opsional, untuk debugging) =====
+        function drawLandmarks(results) {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            if (!results.multiHandLandmarks) return;
+
+            for (const landmarks of results.multiHandLandmarks) {
+                // gambar titik
+                for (const lm of landmarks) {
+                    const x = lm.x * canvas.width;
+                    const y = lm.y * canvas.height;
+                    ctx.beginPath();
+                    ctx.arc(x, y, 4, 0, 2 * Math.PI);
+                    ctx.fillStyle = '#b0f0b0';
+                    ctx.fill();
+                }
+                // gambar garis sambung
+                const connections = [
+                    [0,1],[1,2],[2,3],[3,4],
+                    [0,5],[5,6],[6,7],[7,8],
+                    [5,9],[9,10],[10,11],[11,12],
+                    [9,13],[13,14],[14,15],[15,16],
+                    [13,17],[17,18],[18,19],[19,20],
+                    [0,17]
+                ];
+                for (const [i, j] of connections) {
+                    if (i < landmarks.length && j < landmarks.length) {
+                        const p1 = landmarks[i];
+                        const p2 = landmarks[j];
+                        ctx.beginPath();
+                        ctx.moveTo(p1.x * canvas.width, p1.y * canvas.height);
+                        ctx.lineTo(p2.x * canvas.width, p2.y * canvas.height);
+                        ctx.strokeStyle = '#60c0ff88';
+                        ctx.lineWidth = 2;
+                        ctx.stroke();
+                    }
+                }
+            }
+        }
+
+        // ===== DETEKSI POSE PEACE (2 jari: telunjuk + tengah) =====
+        function detectPeace(landmarks) {
+            if (!landmarks || landmarks.length < 21) return false;
+
+            // indeks jari: 4 = ujung ibu jari, 8 = ujung telunjuk, 12 = ujung jari tengah,
+            // 16 = ujung jari manis, 20 = ujung kelingking
+            const tipIndex = 8;      // telunjuk
+            const tipMiddle = 12;    // jari tengah
+            const tipRing = 16;      // jari manis
+            const tipPinky = 20;     // kelingking
+            const tipThumb = 4;      // ibu jari
+
+            // pangkal jari (MCP) untuk cek apakah jari lurus
+            const mcpIndex = 5;
+            const mcpMiddle = 9;
+            const mcpRing = 13;
+            const mcpPinky = 17;
+
+            // cek posisi Y (semakin kecil = semakin atas)
+            const yTipIndex = landmarks[tipIndex].y;
+            const yTipMiddle = landmarks[tipMiddle].y;
+            const yTipRing = landmarks[tipRing].y;
+            const yTipPinky = landmarks[tipPinky].y;
+            const yTipThumb = landmarks[tipThumb].y;
+
+            const yMcpIndex = landmarks[mcpIndex].y;
+            const yMcpMiddle = landmarks[mcpMiddle].y;
+            const yMcpRing = landmarks[mcpRing].y;
+            const yMcpPinky = landmarks[mcpPinky].y;
+
+            // syarat peace:
+            // 1. telunjuk dan jari tengah LURUS (ujung lebih tinggi dari pangkal)
+            const indexStraight = yTipIndex < yMcpIndex - 0.02;
+            const middleStraight = yTipMiddle < yMcpMiddle - 0.02;
+
+            // 2. jari manis dan kelingking TEKUK (ujung lebih rendah dari pangkal)
+            const ringBent = yTipRing > yMcpRing + 0.01;
+            const pinkyBent = yTipPinky > yMcpPinky + 0.01;
+
+            // 3. ibu jari tidak masalah, tapi biarkan rileks (opsional)
+            // thumb bisa ke samping, kita abaikan
+
+            // 4. cek jarak antara telunjuk dan jari tengah (tidak rapat)
+            const dx = landmarks[tipIndex].x - landmarks[tipMiddle].x;
+            const dy = landmarks[tipIndex].y - landmarks[tipMiddle].y;
+            const dist = Math.sqrt(dx*dx + dy*dy);
+
+            // syarat final: dua jari lurus, dua jari tekuk, jarak tidak terlalu dekat
+            const isPeacePose = indexStraight && middleStraight && ringBent && pinkyBent && dist > 0.02;
+
+            return isPeacePose;
+        }
+
+        // ===== CALLBACK MEDIAPIPE =====
+        function onResults(results) {
+            // gambar landmark di canvas
+            drawLandmarks(results);
+
+            // deteksi peace
+            let peace = false;
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                // ambil tangan pertama (bisa kiri/kanan)
+                const landmarks = results.multiHandLandmarks[0];
+                peace = detectPeace(landmarks);
+            }
+
+            // update UI
+            updateUI(peace);
+        }
+
+        // ===== INISIALISASI MEDIAPIPE HANDS =====
+        const hands = new Hands({
+            locateFile: (file) => {
+                return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+            }
+        });
+
+        hands.setOptions({
+            maxNumHands: 2,
+            modelComplexity: 1,
+            minDetectionConfidence: 0.7,
+            minTrackingConfidence: 0.6
+        });
+
+        hands.onResults(onResults);
+
+        // ===== START KAMERA =====
+        function startCamera() {
+            const camera = new Camera(video, {
+                onFrame: async () => {
+                    await hands.send({ image: video });
+                },
+                width: 640,
+                height: 480
+            });
+            camera.start().then(() => {
+                cameraReady = true;
+                statusText.textContent = '🖐️ Angkat 2 jari untuk blur';
+                resizeCanvas();
+            }).catch(err => {
+                console.error(err);
+                statusText.textContent = '❌ Gagal akses kamera';
+            });
+        }
+
+        // ===== MULAI =====
+        startCamera();
+
+        // resize canvas saat video load
+        video.addEventListener('loadedmetadata', resizeCanvas);
+
+        // ===== TOMBOL SPACE UNTUK RESET (opsional) =====
+        document.addEventListener('keydown', (e) => {
+            if (e.key === ' ' || e.key === 'Space') {
+                e.preventDefault();
+                updateUI(false);
+                statusText.textContent = '🔄 Reset manual';
+                setTimeout(() => {
+                    if (!isPeace) {
+                        statusText.textContent = '🖐️ Angkat 2 jari untuk blur';
+                    }
+                }, 800);
+            }
+        });
+
+    })();
+</script>
+
+</body>
+</html>
